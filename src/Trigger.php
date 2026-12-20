@@ -13,6 +13,8 @@ declare( strict_types=1 );
 
 namespace SugarCommerce\Rewards;
 
+use Closure;
+
 /**
  * One of the plugin's triggers -- "An order is paid", "A review is
  * approved" -- with the words its events carry for an email.
@@ -31,6 +33,17 @@ final class Trigger {
 	 *                                           what it is: `order_number` => "The order's number".
 	 * @param bool                  $orders      Whether its events come with an order, so a
 	 *                                           refund can take back what they earned.
+	 * @param Closure|null          $people      For an event about a customer (an account
+	 *                                           made, points earned), the customers it could
+	 *                                           already have happened to, for "Give to
+	 *                                           existing customers" (Existing):
+	 *                                           `fn( int $after, int $limit ): array<int, ?Event>`,
+	 *                                           up to $limit people after the id $after, in
+	 *                                           order, keyed by their id; null for one
+	 *                                           passed over (such as staff). Fewer than
+	 *                                           $limit means the end. Key each event one a
+	 *                                           person, so a run started again gives nobody
+	 *                                           twice. Null for an order's event.
 	 *
 	 * @since 1.0.0
 	 */
@@ -40,5 +53,6 @@ final class Trigger {
 		public readonly string $description = '',
 		public readonly array $tags = [],
 		public readonly bool $orders = false,
+		public readonly ?Closure $people = null,
 	) {}
 }

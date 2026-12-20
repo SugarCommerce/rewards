@@ -33,6 +33,14 @@ use WP_Error;
 abstract class RewardRuleset extends Ruleset {
 
 	/**
+	 * Each service's runs through existing customers.
+	 *
+	 * @var array<class-string, Existing>
+	 * @since 1.0.0
+	 */
+	private static array $existing = [];
+
+	/**
 	 * Each service's engine.
 	 *
 	 * @var array<class-string, Engine>
@@ -84,6 +92,34 @@ abstract class RewardRuleset extends Ruleset {
 	 */
 	public static function engine(): Engine {
 		return self::$engines[ static::class ] ??= new Engine( static::class );
+	}
+
+	/**
+	 * Giving a rule's rewards to existing customers.
+	 *
+	 * @return Existing
+	 * @since 1.0.0
+	 */
+	public static function existing(): Existing {
+		return self::$existing[ static::class ] ??= new Existing( static::class );
+	}
+
+	/**
+	 * Remove a rule, and its run through existing customers.
+	 *
+	 * @param int $id The rule.
+	 *
+	 * @return true|WP_Error
+	 * @since 1.0.0
+	 */
+	public static function delete( int $id ): bool|WP_Error {
+		$deleted = parent::delete( $id );
+
+		if ( true === $deleted ) {
+			static::existing()->forget( $id );
+		}
+
+		return $deleted;
 	}
 
 	/**

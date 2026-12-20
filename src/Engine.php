@@ -75,8 +75,8 @@ final class Engine {
 
 	/**
 	 * Declare the job that gives a reward when it is due, and the one that
-	 * tries a failed one again. Call on every request, where the plugin
-	 * loads.
+	 * tries a failed one again, and the one that gives to existing
+	 * customers (Existing). Call on every request, where the plugin loads.
 	 *
 	 * @return void
 	 * @since 1.0.0
@@ -93,6 +93,8 @@ final class Engine {
 				'gave_up' => null,
 			]
 		);
+
+		$this->ruleset::existing()->hooks();
 	}
 
 	/**
@@ -108,12 +110,15 @@ final class Engine {
 	/**
 	 * Something happened: give what the rules say, now or when it is due.
 	 *
-	 * @param Event $event The event.
+	 * @param Event             $event The event.
+	 * @param RewardRule[]|null $rules Only these rules (Existing gives one
+	 *                                 rule's rewards); every one switched
+	 *                                 on, by default.
 	 *
 	 * @return Grant[] What the rules gave or put off, in list order.
 	 * @since 1.0.0
 	 */
-	public function fire( Event $event ): array {
+	public function fire( Event $event, ?array $rules = null ): array {
 		$ruleset = $this->ruleset;
 
 		if ( ! isset( $ruleset::triggers()[ $event->trigger ] ) || '' === $event->customer() || '' === $event->key || ! $ruleset::grants()->installed() ) {
@@ -122,7 +127,7 @@ final class Engine {
 
 		$grants = [];
 
-		foreach ( $this->verdicts( $event, $ruleset::active() ) as $verdict ) {
+		foreach ( $this->verdicts( $event, $rules ?? $ruleset::active() ) as $verdict ) {
 			$rule = $verdict->rule;
 
 			if ( ! $verdict->applied() || ! $rule instanceof RewardRule ) {

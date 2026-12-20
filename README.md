@@ -29,10 +29,11 @@ alone and comes with it.
 * Give a rule's rewards in order, each one's words (`{coupon_code}`) passed to the next, so an email last can name them
 * Try a failed reward again on a schedule, giving only what failed
 * Take back what a refunded or cancelled order earned, or one reward from the log; stop one still waiting
+* Give a rule's rewards to the customers who already match it, in batches in the background, each once
 * Note the order a reward's code was spent on, and each rule's uses and revenue
 * Give a role and take another in its place, never one that can run the site, and give back both when taken back
 * A log list with Give Now, Try Again, Take Back and Stop on each row
-* Abilities to list the log, give a reward now and take one back
+* Abilities to list the log, give a reward now and take one back, and to give to existing customers
 * Export and erase a customer's rewards for WordPress's privacy tools
 
 ## Installation
@@ -106,6 +107,34 @@ Rewards::engine()->withdraw_event( 'review:' . $comment_id, 'The review was take
 // A code a reward gave was spent.
 Rewards::engine()->used( $code, $order->get_id(), (float) $order->get_total() );
 ```
+
+A rule made today reaches a customer who already matches it only when its
+event next happens to them. For an event about a customer -- an account
+made, points earned -- the trigger can list the customers it could already
+have happened to, and `Existing` gives the rule's rewards to each one who
+matches, a batch of 50 at a time on the queue:
+
+```php
+new Trigger( 'points_earned', __( 'Points Are Earned', 'my-plugin' ), people: static function ( int $after, int $limit ): array {
+	// Up to $limit customers after the id $after, in order, keyed by id;
+	// null for one passed over. One key a person: started again, nobody
+	// is given to twice.
+	$events = [];
+
+	foreach ( my_plugin_account_ids( $after, $limit ) as $id ) {
+		$events[ $id ] = user_can( $id, 'manage_options' ) ? null : MyPoints::event( $id, 'points:' . $id . ':existing' );
+	}
+
+	return $events;
+} );
+
+Rewards::existing()->start( $rule_id ); // [ 'status' => 'running', 'checked' => 0, 'given' => 0, … ]
+Rewards::existing()->stop( $rule_id );
+```
+
+A batch reads the rule afresh and stops when it was switched off or moved
+to another event. `Admin\ExistingBox::render()` is the editor's box for it,
+and `Abilities::existing()` its abilities; a deleted rule's run goes with it.
 
 A reward implements `Reward`: `clean()` its settings (a refusal under
 `{id}_{setting}`), `describe()` them, `give()` a `Result` -- given with what

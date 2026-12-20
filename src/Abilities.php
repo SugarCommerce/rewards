@@ -127,6 +127,86 @@ final class Abilities {
 	}
 
 	/**
+	 * Giving a rule's rewards to existing customers: start, follow, stop.
+	 *
+	 * @param class-string<RewardRuleset> $ruleset The rules.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 * @since 1.0.0
+	 */
+	public static function existing( string $ruleset ): array {
+		$id = [
+			'id' => [
+				'type'        => 'integer',
+				'minimum'     => 1,
+				'description' => __( 'The rule’s id.', 'sugarcommerce' ),
+			],
+		];
+
+		$rule = static fn( $input ): int => absint( ( (array) $input )['id'] ?? 0 );
+
+		return [
+			'give-to-existing'        => [
+				'label'       => __( 'Give a rule’s rewards to existing customers', 'sugarcommerce' ),
+				'description' => __( 'Goes through the existing customers in the background, a batch at a time, and gives the rule’s rewards to each one who matches it now, as if its event had just happened to them -- its emails included. The rule must be on and wait for something a customer does, such as a new account or points earned, not an order. Its conditions and limits apply, and a customer is given to once this way however often it is run. Returns how far it has got; existing-progress follows it. Confirm with a person first.', 'sugarcommerce' ),
+				'kind'        => 'write',
+				'input'       => $id,
+				'required'    => [ 'id' ],
+				'execute'     => static fn( $input = null ): array|WP_Error => self::progress( $ruleset::existing()->start( $rule( $input ) ) ),
+			],
+			'existing-progress'       => [
+				'label'       => __( 'See how far giving to existing customers has got', 'sugarcommerce' ),
+				'description' => __( 'How far a rule’s run through existing customers got: running, done or stopped (never when it has not run), how many customers were checked and how many rewarded, when it started and finished, and why it stopped.', 'sugarcommerce' ),
+				'kind'        => 'read',
+				'input'       => $id,
+				'required'    => [ 'id' ],
+				'execute'     => static fn( $input = null ): array|WP_Error => null === $ruleset::get( $rule( $input ) ) ? $ruleset::missing( $rule( $input ) ) : self::progress( $ruleset::existing()->state( $rule( $input ) ) ),
+			],
+			'stop-giving-to-existing' => [
+				'label'       => __( 'Stop giving to existing customers', 'sugarcommerce' ),
+				'description' => __( 'Stops a rule’s run through existing customers after the batch it is on. What was given stays given.', 'sugarcommerce' ),
+				'kind'        => 'write',
+				'input'       => $id,
+				'required'    => [ 'id' ],
+				'execute'     => static function ( $input = null ) use ( $ruleset, $rule ): array|WP_Error {
+					if ( null === $ruleset::get( $rule( $input ) ) ) {
+						return $ruleset::missing( $rule( $input ) );
+					}
+
+					$ruleset::existing()->stop( $rule( $input ) );
+
+					return self::progress( $ruleset::existing()->state( $rule( $input ) ) );
+				},
+			],
+		];
+	}
+
+	/**
+	 * A run through existing customers as plain values.
+	 *
+	 * @param array<string, mixed>|WP_Error|null $state Existing::state() or start().
+	 *
+	 * @return array<string, mixed>|WP_Error
+	 * @since 1.0.0
+	 */
+	public static function progress( array|WP_Error|null $state ): array|WP_Error {
+		if ( $state instanceof WP_Error ) {
+			return $state;
+		}
+
+		$date = static fn( int $time ): string => $time > 0 ? gmdate( 'Y-m-d H:i:s', $time ) : '';
+
+		return [
+			'status'   => null === $state ? 'never' : (string) $state['status'],
+			'checked'  => (int) ( $state['checked'] ?? 0 ),
+			'rewarded' => (int) ( $state['given'] ?? 0 ),
+			'started'  => $date( (int) ( $state['started'] ?? 0 ) ),
+			'finished' => $date( (int) ( $state['finished'] ?? 0 ) ),
+			'note'     => (string) ( $state['note'] ?? '' ),
+		];
+	}
+
+	/**
 	 * A grant as plain values.
 	 *
 	 * @param class-string<RewardRuleset> $ruleset The rules.

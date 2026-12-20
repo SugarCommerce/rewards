@@ -12,6 +12,7 @@ namespace SugarCommerce\Rewards\Tests\Support;
 use SugarCommerce\Conditions\Conditions;
 use SugarCommerce\Conditions\Registry;
 use SugarCommerce\Jobs\Scheduler;
+use SugarCommerce\Rewards\Event;
 use SugarCommerce\Rewards\GrantStore;
 use SugarCommerce\Rewards\Rewards\Role;
 use SugarCommerce\Rewards\RewardRuleset;
@@ -50,6 +51,13 @@ final class Treats extends RewardRuleset {
 	public static array $offered = [];
 
 	/**
+	 * The people a "joined" event could have happened to: id => email.
+	 *
+	 * @var array<int, string>
+	 */
+	public static array $people = [];
+
+	/**
 	 * Start again: empty rules and log, fresh rewards, no queue.
 	 *
 	 * @return void
@@ -58,6 +66,7 @@ final class Treats extends RewardRuleset {
 		self::$store   = new MemoryStore();
 		self::$log     = new Log();
 		self::$queue   = null;
+		self::$people  = [];
 		self::$offered = [
 			'stamp' => new Stamp(),
 			'role'  => new Role( self::class ),
@@ -114,7 +123,29 @@ final class Treats extends RewardRuleset {
 		return [
 			'paid'   => new Trigger( 'paid', 'An Order Is Paid', '', [ 'order_number' => 'The order' ], true ),
 			'review' => new Trigger( 'review', 'A Review Is Approved' ),
+			'joined' => new Trigger( 'joined', 'An Account Is Made', '', [], false, self::joined( ... ) ),
 		];
+	}
+
+	/**
+	 * The people who joined, after one, as "joined" events: their id as
+	 * their total, so a condition can pick some; an id of 13 is skipped.
+	 *
+	 * @param int $after After this id.
+	 * @param int $limit At most this many.
+	 *
+	 * @return array<int, Event|null>
+	 */
+	public static function joined( int $after, int $limit ): array {
+		$events = [];
+
+		foreach ( self::$people as $id => $email ) {
+			if ( $id > $after && count( $events ) < $limit ) {
+				$events[ $id ] = 13 === $id ? null : new Event( 'joined', 'joined:' . $id, $email, $id, 0, [ 'total' => (float) $id ], [] );
+			}
+		}
+
+		return $events;
 	}
 
 	/**
