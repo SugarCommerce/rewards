@@ -129,25 +129,21 @@ final class Engine {
 				continue;
 			}
 
-			$id = $this->add( $rule, $event );
+			$grant = $this->add( $rule, $event );
 
-			if ( $id <= 0 ) {
+			if ( null === $grant ) {
 				continue;
 			}
 
 			$queue = $ruleset::queue();
 
 			if ( $rule->get_delay() > 0 && null !== $queue ) {
-				$queue->defer( $this->hook(), $id, 1, $rule->get_delay() );
+				$queue->defer( $this->hook(), $grant->id, 1, $rule->get_delay() );
 			} else {
-				$this->run( $id );
+				$grant = $this->attempt( $grant, 1 );
 			}
 
-			$grant = $this->grant( $id );
-
-			if ( null !== $grant ) {
-				$grants[] = $grant;
-			}
+			$grants[] = $grant;
 		}
 
 		return $grants;
@@ -166,17 +162,20 @@ final class Engine {
 	 * @since 1.0.0
 	 */
 	public function verdicts( Event $event, ?array $rules = null ): array {
-		$ruleset  = $this->ruleset;
-		$rewarded = $this->rewarded( $event );
+		$ruleset = $this->ruleset;
+		$rules   = array_values(
+			array_filter(
+				$rules ?? $ruleset::all(),
+				static fn( $rule ): bool => $rule instanceof RewardRule && $rule->get_trigger() === $event->trigger
+			)
+		);
+
 		$today    = Calendar::today();
 		$verdicts = [];
 		$stopped  = false;
+		$tally    = null;
 
-		foreach ( $rules ?? $ruleset::all() as $rule ) {
-			if ( ! $rule instanceof RewardRule || $rule->get_trigger() !== $event->trigger ) {
-				continue;
-			}
-
+		foreach ( $rules as $rule ) {
 			if ( $stopped ) {
 				$verdicts[] = new Verdict( $rule, self::STOPPED );
 
@@ -187,7 +186,15 @@ final class Engine {
 				$rule,
 				$today,
 				static fn( Rule $rule ): array => $ruleset::judge( $rule, $event->args ),
-				fn( Rule $rule ): array|string => $rule instanceof RewardRule ? $this->limits( $rule, $event, $rewarded ) : Verdict::NOTHING
+				function ( Rule $rule ) use ( $event, $rules, &$tally ): array|string {
+					if ( ! $rule instanceof RewardRule ) {
+						return Verdict::NOTHING;
+					}
+
+					$tally ??= $this->tally( $event, $rules );
+
+					return $this->limits( $rule, $tally );
+				}
 			);
 
 			$verdicts[] = $verdict;
@@ -218,7 +225,24 @@ final class Engine {
 			return $ruleset::error( 'grant_not_found', $words['grant_not_found'], [ 'status' => 404 ] );
 		}
 
-		$from = $again ? [ Grant::SCHEDULED, Grant::FAILED, Grant::GIVING ] : [ Grant::SCHEDULED ];
+		return $this->give_grant( $grant, $again );
+	}
+
+	/**
+	 * Give a grant already read.
+	 *
+	 * @param Grant $grant The grant.
+	 * @param bool  $again As give() takes it.
+	 *
+	 * @return Grant|WP_Error The grant as it is now.
+	 * @since 1.0.0
+	 */
+	private function give_grant( Grant $grant, bool $again ): Grant|WP_Error {
+		$ruleset = $this->ruleset;
+		$store   = $ruleset::grants();
+		$words   = $ruleset::words();
+		$id      = $grant->id;
+		$from    = $again ? [ Grant::SCHEDULED, Grant::FAILED, Grant::GIVING ] : [ Grant::SCHEDULED ];
 
 		if ( ! $store->claim( $id, $from, Grant::GIVING ) ) {
 			return $ruleset::error( 'not_due', $words['not_due'], [ 'status' => 409 ] );
@@ -227,15 +251,14 @@ final class Engine {
 		$rule = $ruleset::get( $grant->rule_id );
 
 		if ( ! $rule instanceof RewardRule || ! $rule->is_active() ) {
-			$store->update(
-				$id,
-				[
-					'status' => Grant::CANCELLED,
-					'note'   => $words['cancelled_rule'],
-				]
-			);
+			$changes = [
+				'status' => Grant::CANCELLED,
+				'note'   => $words['cancelled_rule'],
+			];
 
-			return $this->grant( $id ) ?? $grant;
+			$store->update( $id, $changes );
+
+			return $grant->with( $changes );
 		}
 
 		$results = $grant->results;
@@ -260,20 +283,17 @@ final class Engine {
 			$tags                  = array_merge( $tags, $result->tags );
 		}
 
-		$failed = array_filter( $results, static fn( Result $result ): bool => Result::FAILED === $result->status );
+		$failed  = array_filter( $results, static fn( Result $result ): bool => Result::FAILED === $result->status );
+		$changes = [
+			'status'   => [] === $failed ? Grant::GIVEN : Grant::FAILED,
+			'code'     => self::code( $results ),
+			'given_at' => gmdate( 'Y-m-d H:i:s', Clock::time() ),
+			'note'     => implode( ' ', array_map( static fn( Result $result ): string => $result->note, $failed ) ),
+		];
 
-		$store->update(
-			$id,
-			[
-				'status'   => [] === $failed ? Grant::GIVEN : Grant::FAILED,
-				'results'  => Grant::encode_results( $results ),
-				'code'     => self::code( $results ),
-				'given_at' => gmdate( 'Y-m-d H:i:s', Clock::time() ),
-				'note'     => implode( ' ', array_map( static fn( Result $result ): string => $result->note, $failed ) ),
-			]
-		);
+		$store->update( $id, [ 'results' => Grant::encode_results( $results ) ] + $changes );
 
-		$grant = $this->grant( $id ) ?? $grant;
+		$grant = $grant->with( [ 'results' => $results ] + $changes );
 
 		/**
 		 * Fires when a grant's rewards are given ({prefix}_reward_given), or
@@ -301,17 +321,40 @@ final class Engine {
 	 * @since 1.0.0
 	 */
 	public function run( int|string $id, int $attempt = 1 ): void {
-		$grant = $this->give( (int) $id, $attempt > 1 );
+		$grant = $this->grant( (int) $id );
 
-		if ( $grant instanceof Grant && Grant::FAILED === $grant->status ) {
+		if ( null !== $grant ) {
+			$this->attempt( $grant, $attempt );
+		}
+	}
+
+	/**
+	 * Give a grant, and book another try when a reward in it failed.
+	 *
+	 * @param Grant $grant   The grant.
+	 * @param int   $attempt Which try this is.
+	 *
+	 * @return Grant The grant as it is now.
+	 * @since 1.0.0
+	 */
+	private function attempt( Grant $grant, int $attempt ): Grant {
+		$given = $this->give_grant( $grant, $attempt > 1 );
+
+		if ( ! $given instanceof Grant ) {
+			return $grant;
+		}
+
+		if ( Grant::FAILED === $given->status ) {
 			$this->ruleset::queue()?->failed(
 				$this->hook(),
-				$grant->id,
+				$given->id,
 				$attempt,
-				new WP_Error( 'reward_failed', $grant->note ),
-				[ 'grant' => $grant->id ]
+				new WP_Error( 'reward_failed', $given->note ),
+				[ 'grant' => $given->id ]
 			);
 		}
+
+		return $given;
 	}
 
 	/**
@@ -391,16 +434,45 @@ final class Engine {
 	public function withdraw_order( int $order_id ): int {
 		$ruleset = $this->ruleset;
 
-		if ( $order_id <= 0 || ! $ruleset::grants()->installed() ) {
+		return $order_id > 0 ? $this->withdraw_found( [ 'order_id' => $order_id ], $ruleset::words()['refunded'] ) : 0;
+	}
+
+	/**
+	 * An event was undone, such as a review taken down: take back what it
+	 * earned, where the rule that gave it says so.
+	 *
+	 * @param string $key  The event's key, as fire() was given it.
+	 * @param string $note Why, for the log.
+	 *
+	 * @return int How many grants were taken back or stopped.
+	 * @since 1.0.0
+	 */
+	public function withdraw_event( string $key, string $note = '' ): int {
+		return '' !== $key ? $this->withdraw_found( [ 'event_key' => $key ], $note ) : 0;
+	}
+
+	/**
+	 * Take back the grants found, not yet taken back, where the rule that
+	 * gave each says so.
+	 *
+	 * @param array<string, mixed> $args What to find them by.
+	 * @param string               $note Why, for the log.
+	 *
+	 * @return int How many were taken back or stopped.
+	 * @since 1.0.0
+	 */
+	private function withdraw_found( array $args, string $note ): int {
+		$ruleset = $this->ruleset;
+
+		if ( ! $ruleset::grants()->installed() ) {
 			return 0;
 		}
 
 		$taken = 0;
 		$rows  = $ruleset::grants()->find(
-			[
-				'order_id' => $order_id,
-				'status'   => [ Grant::SCHEDULED, Grant::GIVEN, Grant::FAILED ],
-				'number'   => 100,
+			$args + [
+				'status' => [ Grant::SCHEDULED, Grant::GIVEN, Grant::FAILED ],
+				'number' => 100,
 			]
 		);
 
@@ -408,7 +480,7 @@ final class Engine {
 			$grant = Grant::from_row( $row );
 			$rule  = $ruleset::get( $grant->rule_id );
 
-			if ( $rule instanceof RewardRule && $rule->get_withdraw() && $this->withdraw( $grant->id, $ruleset::words()['refunded'] ) instanceof Grant ) {
+			if ( $rule instanceof RewardRule && $rule->get_withdraw() && $this->withdraw( $grant->id, $note ) instanceof Grant ) {
 				++$taken;
 			}
 		}
@@ -587,27 +659,28 @@ final class Engine {
 	 * @param RewardRule $rule  The rule.
 	 * @param Event      $event The event.
 	 *
-	 * @return int The grant's id; 0 when the rule already gave for it.
+	 * @return Grant|null The grant as written; null when the rule already gave for it.
 	 * @since 1.0.0
 	 */
-	private function add( RewardRule $rule, Event $event ): int {
-		$now = Clock::time();
+	private function add( RewardRule $rule, Event $event ): ?Grant {
+		$now  = Clock::time();
+		$data = [
+			'rule_id'      => $rule->get_id(),
+			'event_key'    => $event->key,
+			'trigger'      => $event->trigger,
+			'email'        => $event->customer(),
+			'user_id'      => $event->user_id,
+			'order_id'     => $event->order_id,
+			'status'       => Grant::SCHEDULED,
+			'results'      => '{}',
+			'tags'         => (string) wp_json_encode( array_map( 'strval', array_filter( $event->tags, 'is_scalar' ) ) ),
+			'due'          => gmdate( 'Y-m-d H:i:s', $now + max( 0, $rule->get_delay() ) ),
+			'date_created' => gmdate( 'Y-m-d H:i:s', $now ),
+		];
 
-		return $this->ruleset::grants()->add(
-			[
-				'rule_id'      => $rule->get_id(),
-				'event_key'    => $event->key,
-				'trigger'      => $event->trigger,
-				'email'        => $event->customer(),
-				'user_id'      => $event->user_id,
-				'order_id'     => $event->order_id,
-				'status'       => Grant::SCHEDULED,
-				'results'      => '{}',
-				'tags'         => (string) wp_json_encode( array_map( 'strval', array_filter( $event->tags, 'is_scalar' ) ) ),
-				'due'          => gmdate( 'Y-m-d H:i:s', $now + max( 0, $rule->get_delay() ) ),
-				'date_created' => gmdate( 'Y-m-d H:i:s', $now ),
-			]
-		);
+		$id = $this->ruleset::grants()->add( $data );
+
+		return $id > 0 ? Grant::from_row( [ 'id' => $id ] + $data ) : null;
 	}
 
 	/**
@@ -615,72 +688,96 @@ final class Engine {
 	 * for this event, and is within its limits. Its rewards in words when
 	 * it may, why not when it may not.
 	 *
-	 * @param RewardRule        $rule     The rule.
-	 * @param Event             $event    The event.
-	 * @param array<int, bool>  $rewarded The rules that have already given for it.
+	 * @param RewardRule                                                          $rule  The rule.
+	 * @param array{rewarded: array<int, int>, customer: array<int, int>, cap: array<int, int>} $tally What tally() counted.
 	 *
 	 * @return string[]|string
 	 * @since 1.0.0
 	 */
-	private function limits( RewardRule $rule, Event $event, array $rewarded ): array|string {
+	private function limits( RewardRule $rule, array $tally ): array|string {
 		$settings = $this->settings( $rule );
+		$id       = $rule->get_id();
 
 		if ( [] === $settings ) {
 			return Verdict::NOTHING;
 		}
 
-		if ( isset( $rewarded[ $rule->get_id() ] ) ) {
+		if ( isset( $tally['rewarded'][ $id ] ) ) {
 			return self::ALREADY;
 		}
 
-		$store = $this->ruleset::grants();
-
-		if ( $rule->get_per_customer() > 0 && '' !== $event->customer() ) {
-			$had = $store->count(
-				[
-					'rule_id' => $rule->get_id(),
-					'status'  => Grant::COUNTED,
-					'email'   => $event->customer(),
-					'user_id' => $event->user_id,
-				]
-			);
-
-			if ( $had >= $rule->get_per_customer() ) {
-				return self::PER_CUSTOMER;
-			}
+		if ( $rule->get_per_customer() > 0 && ( $tally['customer'][ $id ] ?? 0 ) >= $rule->get_per_customer() ) {
+			return self::PER_CUSTOMER;
 		}
 
-		if ( $rule->get_cap() > 0 && $store->count( [ 'rule_id' => $rule->get_id(), 'status' => Grant::COUNTED ] ) >= $rule->get_cap() ) { // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound -- a short query.
+		if ( $rule->get_cap() > 0 && ( $tally['cap'][ $id ] ?? 0 ) >= $rule->get_cap() ) {
 			return self::CAP;
 		}
 
 		$rewards = $this->ruleset::rewards();
 
-		return array_values( array_map( static fn( string $id, array $values ): string => $rewards[ $id ]->describe( $values ), array_keys( $settings ), $settings ) );
+		return array_values( array_map( static fn( string $reward, array $values ): string => $rewards[ $reward ]->describe( $values ), array_keys( $settings ), $settings ) );
 	}
 
 	/**
-	 * The rules that have already given for an event: one query.
+	 * What the rules waiting for an event have given, counted for their
+	 * limits: the ones that gave for this event, what each gave this
+	 * customer, and what each gave in all where it has a cap. At most
+	 * three queries however many rules there are, read when the first rule
+	 * matches.
 	 *
-	 * @param Event $event The event.
+	 * @param Event        $event The event.
+	 * @param RewardRule[] $rules The rules waiting for it.
 	 *
-	 * @return array<int, bool>
+	 * @return array{rewarded: array<int, int>, customer: array<int, int>, cap: array<int, int>}
 	 * @since 1.0.0
 	 */
-	private function rewarded( Event $event ): array {
+	private function tally( Event $event, array $rules ): array {
 		$store = $this->ruleset::grants();
+		$tally = [
+			'rewarded' => [],
+			'customer' => [],
+			'cap'      => [],
+		];
 
-		if ( '' === $event->key || ! $store->installed() ) {
-			return [];
+		if ( ! $store->installed() ) {
+			return $tally;
 		}
 
-		$rewarded = [];
+		$ids    = array_map( static fn( RewardRule $rule ): int => $rule->get_id(), $rules );
+		$limits = array_filter( $rules, static fn( RewardRule $rule ): bool => $rule->get_per_customer() > 0 );
+		$capped = array_filter( $rules, static fn( RewardRule $rule ): bool => $rule->get_cap() > 0 );
 
-		foreach ( $store->find( [ 'event_key' => $event->key, 'number' => 100 ] ) as $row ) { // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound -- a short query.
-			$rewarded[ (int) $row['rule_id'] ] = true;
+		if ( '' !== $event->key ) {
+			$tally['rewarded'] = $store->per_rule(
+				[
+					'rule_id'   => $ids,
+					'event_key' => $event->key,
+				]
+			);
 		}
 
-		return $rewarded;
+		if ( [] !== $limits && '' !== $event->customer() ) {
+			$tally['customer'] = $store->per_rule(
+				[
+					'rule_id' => array_values( array_map( static fn( RewardRule $rule ): int => $rule->get_id(), $limits ) ),
+					'status'  => Grant::COUNTED,
+					'email'   => $event->customer(),
+					'user_id' => $event->user_id,
+				]
+			);
+		}
+
+		if ( [] !== $capped ) {
+			$tally['cap'] = $store->per_rule(
+				[
+					'rule_id' => array_values( array_map( static fn( RewardRule $rule ): int => $rule->get_id(), $capped ) ),
+					'status'  => Grant::COUNTED,
+				]
+			);
+		}
+
+		return $tally;
 	}
 
 	/**

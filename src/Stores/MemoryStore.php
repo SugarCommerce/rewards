@@ -88,6 +88,26 @@ final class MemoryStore implements GrantStore {
 	}
 
 	/**
+	 * How many for each rule.
+	 *
+	 * @param array<string, mixed> $args As GrantStore::find() takes them.
+	 *
+	 * @return array<int, int>
+	 * @since 1.0.0
+	 */
+	public function per_rule( array $args = [] ): array {
+		$counts = [];
+
+		foreach ( $this->rows as $row ) {
+			if ( $this->matches( $row, $args ) ) {
+				$counts[ (int) $row['rule_id'] ] = ( $counts[ (int) $row['rule_id'] ] ?? 0 ) + 1;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * How many are in each status.
 	 *
 	 * @param array<string, mixed> $args As GrantStore::find() takes them.

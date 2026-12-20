@@ -76,6 +76,17 @@ interface GrantStore {
 	public function count( array $args = [] ): int;
 
 	/**
+	 * How many grants find() would read, for each rule: one query, so an
+	 * event's limits cost the same however many rules wait for it.
+	 *
+	 * @param array<string, mixed> $args As find() takes them.
+	 *
+	 * @return array<int, int> Rule id => how many; rules with none left out.
+	 * @since 1.0.0
+	 */
+	public function per_rule( array $args = [] ): array;
+
+	/**
 	 * How many grants are in each status, with `total`: one query, for a
 	 * list's status links.
 	 *

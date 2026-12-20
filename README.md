@@ -100,6 +100,9 @@ Rewards::engine()->fire( new Event(
 // Refunded: take back what it earned, where its rule says so.
 Rewards::engine()->withdraw_order( $order->get_id() );
 
+// An event undone, such as a review taken down: the same, by its key.
+Rewards::engine()->withdraw_event( 'review:' . $comment_id, 'The review was taken down.' );
+
 // A code a reward gave was spent.
 Rewards::engine()->used( $code, $order->get_id(), (float) $order->get_total() );
 ```
@@ -113,7 +116,9 @@ GrantsList::config( Rewards::class, [ 'menu_slug', 'parent_slug',
 'capability', 'rule_url', 'order_url', 'money' ] ) )`; its abilities are
 `Abilities::grants( Rewards::class )`, beside sugarcommerce/rules' own.
 `Engine::verdicts( $event )` is each rule's answer for a test page, and
-`Tags::fill()` fills an email's `{tags}`. The engine says what it did with
+`Tags::fill()` fills an email's `{tags}`. An event costs the log at most
+three counts for every rule's limits together (`GrantStore::per_rule()`),
+then a write, a claim and a save for each rule that gives. The engine says what it did with
 `{prefix}_reward_given`, `_reward_failed`, `_reward_withdrawn` and
 `_reward_used`, each with the grant's id first.
 

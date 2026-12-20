@@ -156,6 +156,32 @@ final class EngineTest extends WP_UnitTestCase {
 		$this->assertSame( 'Not given: it has been given as many times as it allows.', Treats::reason( Treats::engine()->verdicts( $this->paid( 3, 'c@example.com' ) )[0] ) );
 	}
 
+	public function test_each_rule_s_limits_count_its_own_grants(): void {
+		$once   = $this->rule( [ 'name' => 'Once', 'per_customer' => 1 ] );
+		$twice  = $this->rule( [ 'name' => 'Twice', 'per_customer' => 2 ] );
+		$capped = $this->rule( [ 'name' => 'Three in all', 'per_customer' => 0, 'cap' => 3 ] );
+
+		$given = [];
+
+		foreach ( [ [ 1, 'ana@example.com' ], [ 2, 'ana@example.com' ], [ 3, 'ana@example.com' ], [ 4, 'ben@example.com' ] ] as [ $order, $email ] ) {
+			foreach ( Treats::engine()->fire( $this->paid( $order, $email ) ) as $grant ) {
+				$given[ $grant->rule_id ][] = $order;
+			}
+		}
+
+		$this->assertSame( [ 1, 4 ], $given[ $once ] );
+		$this->assertSame( [ 1, 2, 4 ], $given[ $twice ] );
+		$this->assertSame( [ 1, 2, 3 ], $given[ $capped ] );
+	}
+
+	public function test_a_grant_handed_back_is_the_grant_as_saved(): void {
+		$this->rule();
+
+		$fired = Treats::engine()->fire( $this->paid( 1 ) )[0];
+
+		$this->assertEquals( Treats::engine()->grant( $fired->id ), $fired );
+	}
+
 	public function test_a_reward_taken_back_no_longer_counts_against_the_limit(): void {
 		$this->rule( [ 'per_customer' => 1 ] );
 
@@ -358,6 +384,25 @@ final class EngineTest extends WP_UnitTestCase {
 		$this->assertSame( [ '100:given', '100:withdrawn', '200:given', '200:given' ], $statuses );
 		$this->assertSame( 'Taken back: the order was refunded or cancelled.', Treats::engine()->grants( [ 'status' => Grant::WITHDRAWN ] )[0]->note );
 		$this->assertSame( 0, Treats::engine()->withdraw_order( 100 ), 'A second refund finds nothing more.' );
+	}
+
+	public function test_an_undone_event_takes_back_only_its_own(): void {
+		$this->rule( [ 'trigger' => 'review' ] );
+
+		$review = static fn( int $id ): Event => new Event( 'review', 'review:' . $id, 'ana@example.com' );
+
+		Treats::engine()->fire( $review( 7 ) );
+		Treats::engine()->fire( $review( 8 ) );
+
+		$this->assertSame( 0, Treats::engine()->withdraw_event( '' ) );
+		$this->assertSame( 1, Treats::engine()->withdraw_event( 'review:7', 'The review was taken down.' ) );
+
+		$taken = Treats::engine()->grants( [ 'status' => Grant::WITHDRAWN ] );
+
+		$this->assertCount( 1, $taken );
+		$this->assertSame( 'review:7', $taken[0]->event_key );
+		$this->assertSame( 'The review was taken down.', $taken[0]->note );
+		$this->assertSame( 0, Treats::engine()->withdraw_event( 'review:7', 'Again.' ), 'Nothing is taken back twice.' );
 	}
 
 	public function test_a_spent_code_is_noted_once(): void {

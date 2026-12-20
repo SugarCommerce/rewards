@@ -170,6 +170,19 @@ final class Grant {
 	}
 
 	/**
+	 * A copy with some fields changed: the grant as a write left it,
+	 * without reading it back.
+	 *
+	 * @param array<string, mixed> $changes Field => value, as the constructor takes them.
+	 *
+	 * @return self
+	 * @since 1.0.0
+	 */
+	public function with( array $changes ): self {
+		return new self( ...array_merge( get_object_vars( $this ), $changes ) );
+	}
+
+	/**
 	 * What one reward came to.
 	 *
 	 * @param string $reward The reward's id.

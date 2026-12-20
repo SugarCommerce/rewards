@@ -88,6 +88,24 @@ final class FunctionStore implements GrantStore {
 	}
 
 	/**
+	 * How many for each rule.
+	 *
+	 * @param array<string, mixed> $args As GrantStore::find() takes them.
+	 *
+	 * @return array<int, int>
+	 * @since 1.0.0
+	 */
+	public function per_rule( array $args = [] ): array {
+		$counts = [];
+
+		foreach ( (array) $this->call( 'count_grants_per_rule', $args ) as $rule => $count ) {
+			$counts[ (int) $rule ] = (int) $count;
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * How many are in each status.
 	 *
 	 * @param array<string, mixed> $args As GrantStore::find() takes them.
