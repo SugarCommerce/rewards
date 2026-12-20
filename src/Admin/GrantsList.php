@@ -105,6 +105,7 @@ final class GrantsList {
 					'label'    => $words['customer'],
 					'callback' => static fn( Grant $grant ): string => self::customer_cell( $grant ),
 					'primary'  => true,
+					'width'    => '20%',
 				],
 				'rewards'  => [
 					'label'    => $words['rewards'],
@@ -334,13 +335,30 @@ final class GrantsList {
 			$lines[] = sprintf(
 				'<span title="%4$s">%1$s%2$s%3$s</span>',
 				esc_html( $name ),
-				'' === $result->label ? '' : ': <code>' . esc_html( $result->label ) . '</code>',
+				self::result_label( $result ),
 				'' === $status ? '' : ' <em>(' . esc_html( $status ) . ')</em>',
 				esc_attr( $result->note )
 			);
 		}
 
 		return implode( '<br />', $lines );
+	}
+
+	/**
+	 * What a reward came to, after its name: a code it gave as code, other
+	 * labels (a role, a product, an email's subject) as words.
+	 *
+	 * @param Result $result The reward's result.
+	 *
+	 * @return string
+	 * @since 1.0.0
+	 */
+	private static function result_label( Result $result ): string {
+		if ( '' === $result->label ) {
+			return '';
+		}
+
+		return '' === $result->code ? ': ' . esc_html( $result->label ) : ': <code>' . esc_html( $result->label ) . '</code>';
 	}
 
 	/**
@@ -424,7 +442,8 @@ final class GrantsList {
 	}
 
 	/**
-	 * When: due, for a reward waiting; given; or earned.
+	 * When: due, for a reward waiting, said so; otherwise when it was
+	 * given, or earned. The status column says which.
 	 *
 	 * @param Grant $grant The grant.
 	 *
@@ -432,12 +451,10 @@ final class GrantsList {
 	 * @since 1.0.0
 	 */
 	private static function date_cell( Grant $grant ): string {
-		$words = self::words();
-
 		[ $label, $moment ] = match ( true ) {
-			Grant::SCHEDULED === $grant->status && null !== $grant->due => [ $words['due'], $grant->due ],
-			null !== $grant->given_at                                     => [ $words['on'], $grant->given_at ],
-			default                                                       => [ $words['on'], $grant->date_created ],
+			Grant::SCHEDULED === $grant->status && null !== $grant->due => [ self::words()['due'], $grant->due ],
+			null !== $grant->given_at                                     => [ '', $grant->given_at ],
+			default                                                       => [ '', $grant->date_created ],
 		};
 
 		$time = '' === (string) $moment ? false : strtotime( $moment . ' UTC' );
@@ -447,8 +464,8 @@ final class GrantsList {
 		}
 
 		return sprintf(
-			'%1$s<br /><time datetime="%2$s">%3$s</time>',
-			esc_html( $label ),
+			'%1$s<time datetime="%2$s">%3$s</time>',
+			'' === $label ? '' : esc_html( $label ) . '<br />',
 			esc_attr( gmdate( 'c', $time ) ),
 			esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $time ) )
 		);
@@ -523,7 +540,6 @@ final class GrantsList {
 			'not_used'          => __( 'Not spent', 'sugarcommerce' ),
 			'erased'            => __( '(erased)', 'sugarcommerce' ),
 			'due'               => __( 'Due', 'sugarcommerce' ),
-			'on'                => __( 'On', 'sugarcommerce' ),
 		];
 	}
 }

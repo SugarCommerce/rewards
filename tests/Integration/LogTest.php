@@ -15,6 +15,7 @@ use SugarCommerce\Rewards\Abilities;
 use SugarCommerce\Rewards\Admin\GrantsList;
 use SugarCommerce\Rewards\Event;
 use SugarCommerce\Rewards\Grant;
+use SugarCommerce\Rewards\Result;
 use SugarCommerce\Rewards\Tests\Support\Treats;
 use WP_Error;
 use WP_UnitTestCase;
@@ -96,6 +97,11 @@ final class LogTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'https://example.org/order/7', ( $columns['order']['callback'] )( $now ) );
 		$this->assertStringContainsString( 'Waiting', ( $columns['status']['callback'] )( $later ) );
 		$this->assertStringContainsString( 'Due', ( $columns['date']['callback'] )( $later ) );
+		$this->assertStringStartsWith( '<time', ( $columns['date']['callback'] )( $now ), 'Given: the date alone; the status says what happened.' );
+
+		$worded = $now->with( [ 'results' => [ 'stamp' => Result::given( '3', 'A thank-you' ) ] ] );
+
+		$this->assertStringContainsString( 'Stamp: A thank-you', ( $columns['rewards']['callback'] )( $worded ), 'Only a code is set as code.' );
 		$this->assertStringContainsString( 'screen-reader-text', ( $columns['used']['callback'] )( $now ) );
 
 		Treats::engine()->used( 'stamp-1', 9, 30.0 );
