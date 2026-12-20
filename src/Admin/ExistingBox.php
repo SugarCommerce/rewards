@@ -49,6 +49,9 @@ final class ExistingBox {
 		<?php if ( null !== $state ) : ?>
 			<p class="description"><?php echo esc_html( self::progress( $state ) ); ?></p>
 		<?php endif; ?>
+		<?php if ( ! $running && ! $rule->is_active() ) : ?>
+			<p class="description"><?php esc_html_e( 'Switch the rule on and update it first.', 'sugarcommerce' ); ?></p>
+		<?php endif; ?>
 		<p>
 			<?php if ( $running ) : ?>
 				<a class="button" href="<?php echo esc_url( $stop ); ?>"><?php esc_html_e( 'Stop', 'sugarcommerce' ); ?></a>
@@ -58,9 +61,6 @@ final class ExistingBox {
 				<a class="button" href="<?php echo esc_url( $start ); ?>" data-rules-confirm="<?php esc_attr_e( 'Give this rule’s rewards now to every existing customer who matches it? Emails in it are sent. Each reward can be taken back from the rewards log.', 'sugarcommerce' ); ?>"><?php esc_html_e( 'Give to Existing Customers', 'sugarcommerce' ); ?></a>
 			<?php endif; ?>
 		</p>
-		<?php if ( ! $running && ! $rule->is_active() ) : ?>
-			<p class="description"><?php esc_html_e( 'Switch the rule on and update it first.', 'sugarcommerce' ); ?></p>
-		<?php endif; ?>
 		<?php
 	}
 
