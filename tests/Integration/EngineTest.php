@@ -354,6 +354,43 @@ final class EngineTest extends WP_UnitTestCase {
 		$this->assertCount( 1, Treats::stamp()->withdrawn );
 	}
 
+	public function test_a_waiting_reward_whose_plugin_is_off_when_due_is_not_logged_as_given(): void {
+		Treats::$queue = Scheduler::group( 'treats_tests' );
+
+		$this->rule( [ 'delay' => DAY_IN_SECONDS ] );
+
+		$grant = Treats::engine()->fire( $this->paid() )[0];
+		$stamp = Treats::$offered['stamp'];
+
+		unset( Treats::$offered['stamp'] );
+		$off = Treats::engine()->give( $grant->id );
+
+		$this->assertSame( Grant::FAILED, $off instanceof Grant ? $off->status : '' );
+		$this->assertStringContainsString( 'switched off', $off->note );
+
+		Treats::$offered = [ 'stamp' => $stamp ] + Treats::$offered;
+		$back            = Treats::engine()->give( $grant->id, true );
+
+		$this->assertSame( Grant::GIVEN, $back instanceof Grant ? $back->status : '' );
+		$this->assertSame( '', $back->note );
+		$this->assertCount( 1, $stamp->given );
+
+		wp_clear_scheduled_hook( Treats::engine()->hook(), [ $grant->id, 1 ] );
+	}
+
+	public function test_a_reward_whose_plugin_is_off_when_taken_back_says_it_was_kept(): void {
+		$this->rule();
+
+		$grant = Treats::engine()->fire( $this->paid() )[0];
+		unset( Treats::$offered['stamp'] );
+
+		$after = Treats::engine()->withdraw( $grant->id );
+
+		$this->assertSame( Result::GIVEN, $after->result( 'stamp' )?->status );
+		$this->assertStringContainsString( 'not taken back', $after->note );
+		$this->assertStringContainsString( $grant->result( 'stamp' )->label, $after->note );
+	}
+
 	public function test_taking_back_a_waiting_reward_stops_it(): void {
 		Treats::$queue = Scheduler::group( 'treats_tests' );
 

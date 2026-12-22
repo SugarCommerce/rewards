@@ -422,6 +422,9 @@ abstract class RewardRuleset extends Ruleset {
 			'not_given'            => __( 'Only a reward that was given, or is waiting, can be taken back.', 'sugarcommerce' ),
 			'cancelled'            => __( 'Stopped before it was due.', 'sugarcommerce' ),
 			'cancelled_rule'       => __( 'Not given: its rule was switched off or removed before it was due.', 'sugarcommerce' ),
+			'not_offered'          => __( 'Not given: the plugin that gives it is switched off.', 'sugarcommerce' ),
+			/* translators: %s: a reward, such as "£5.00 gift card". */
+			'not_taken_back'       => __( '%s was not taken back: the plugin that gave it is switched off.', 'sugarcommerce' ),
 			'refunded'             => __( 'Taken back: the order was refunded or cancelled.', 'sugarcommerce' ),
 			'no_rewards'           => __( 'Nothing yet', 'sugarcommerce' ),
 			'unknown_trigger'      => __( 'An event no longer offered', 'sugarcommerce' ),

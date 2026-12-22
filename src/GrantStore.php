@@ -27,6 +27,14 @@ namespace SugarCommerce\Rewards;
 interface GrantStore {
 
 	/**
+	 * Seconds after which a request still giving a grant is taken to have
+	 * died, so another may try it: longer than any giving takes.
+	 *
+	 * @since 1.0.0
+	 */
+	public const int STUCK = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * Whether the table is there to be asked.
 	 *
 	 * @return bool
@@ -122,6 +130,10 @@ interface GrantStore {
 	/**
 	 * Move a grant from one of these statuses to another, for one request
 	 * only: of two asking at once, one gets true.
+	 *
+	 * One being given can be taken again, from Grant::GIVING to itself, but
+	 * only once it has been given for longer than STUCK: until then the
+	 * request giving it may still be at it.
 	 *
 	 * @param int      $id   The grant.
 	 * @param string[] $from The statuses it may be in.

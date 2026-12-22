@@ -290,10 +290,12 @@ final class Engine {
 
 		$failed  = array_filter( $results, static fn( Result $result ): bool => Result::FAILED === $result->status );
 		$changes = [
-			'status'   => [] === $failed ? Grant::GIVEN : Grant::FAILED,
+			'status'   => [] === $failed && [] !== $results ? Grant::GIVEN : Grant::FAILED,
 			'code'     => self::code( $results ),
 			'given_at' => gmdate( 'Y-m-d H:i:s', Clock::time() ),
-			'note'     => implode( ' ', array_map( static fn( Result $result ): string => $result->note, $failed ) ),
+			// No results: nothing the rule gives is offered now, such as a
+			// gift card with its plugin off. It can be tried again.
+			'note'     => [] === $results ? $words['not_offered'] : implode( ' ', array_map( static fn( Result $result ): string => $result->note, $failed ) ),
 		];
 
 		$store->update( $id, [ 'results' => Grant::encode_results( $results ) ] + $changes );
@@ -310,7 +312,7 @@ final class Engine {
 		 *
 		 * @since 1.0.0
 		 */
-		do_action( $ruleset::hook_prefix() . ( [] === $failed ? '_reward_given' : '_reward_failed' ), $grant->id, $grant );
+		do_action( $ruleset::hook_prefix() . ( Grant::GIVEN === $grant->status ? '_reward_given' : '_reward_failed' ), $grant->id, $grant );
 
 		return $grant;
 	}
@@ -399,6 +401,10 @@ final class Engine {
 
 			if ( Result::GIVEN !== $result->status || null === $reward ) {
 				$results[ $reward_id ] = $result;
+
+				if ( Result::GIVEN === $result->status ) {
+					$notes[] = sprintf( $words['not_taken_back'], $result->label );
+				}
 
 				continue;
 			}
