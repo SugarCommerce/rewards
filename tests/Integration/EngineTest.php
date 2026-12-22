@@ -43,9 +43,11 @@ final class EngineTest extends WP_UnitTestCase {
 		$id = Treats::save(
 			array_merge(
 				[
-					'name'    => 'Thanks',
-					'trigger' => 'paid',
-					'rewards' => [ 'stamp' => [ 'size' => 2 ] ],
+					'name'         => 'Thanks',
+					'trigger'      => 'paid',
+					'rewards'      => [ 'stamp' => [ 'size' => 2 ] ],
+					// No limit, so a test fires the same buyer as often as it needs.
+					'per_customer' => 0,
 				],
 				$fields
 			)

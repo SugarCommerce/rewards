@@ -44,6 +44,12 @@ final class Trigger {
 	 *                                           $limit means the end. Key each event one a
 	 *                                           person, so a run started again gives nobody
 	 *                                           twice. Null for an order's event.
+	 * @param bool                  $repeats     Whether the event comes round again for the
+	 *                                           same customer by its nature (a renewal,
+	 *                                           points earned): a new rule then gives every
+	 *                                           time unless the shop sets a limit, where a
+	 *                                           one-off event (an order, a review) gives once
+	 *                                           a customer.
 	 *
 	 * @since 1.0.0
 	 */
@@ -54,5 +60,6 @@ final class Trigger {
 		public readonly array $tags = [],
 		public readonly bool $orders = false,
 		public readonly ?Closure $people = null,
+		public readonly bool $repeats = false,
 	) {}
 }

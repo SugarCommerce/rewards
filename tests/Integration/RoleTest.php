@@ -41,9 +41,11 @@ final class RoleTest extends WP_UnitTestCase {
 	private function rule( array $role, string $name = 'VIP' ): int {
 		$id = Treats::save(
 			[
-				'name'    => $name,
-				'trigger' => 'paid',
-				'rewards' => [ 'role' => $role ],
+				'name'         => $name,
+				'trigger'      => 'paid',
+				'rewards'      => [ 'role' => $role ],
+				// No limit, so a test fires the same customer as often as it needs.
+				'per_customer' => 0,
 			]
 		);
 

@@ -213,7 +213,7 @@ abstract class RewardRuleset extends Ruleset {
 
 		$rewards = static::clean_rewards( $merged['rewards'] ?? [], $errors );
 		$delay   = self::whole( $merged['delay'] ?? 0, Delay::MOST );
-		$each    = self::whole( $merged['per_customer'] ?? 0 );
+		$each    = self::left_empty( $merged['per_customer'] ?? null ) ? static::default_per_customer( $trigger ) : self::whole( $merged['per_customer'] );
 		$cap     = self::whole( $merged['cap'] ?? 0 );
 
 		if ( null === $delay ) {
@@ -319,6 +319,53 @@ abstract class RewardRuleset extends Ruleset {
 	}
 
 	/**
+	 * Add a rule, or change one, as the rules library does; a new rule
+	 * given no "times one customer can have it" takes its trigger's usual
+	 * (see default_per_customer()).
+	 *
+	 * @param array<string, mixed> $input A rule's fields.
+	 * @param int                  $id    The rule to change; 0 to add one.
+	 *
+	 * @return int|WP_Error The rule's id.
+	 * @since 1.0.0
+	 */
+	public static function save( array $input, int $id = 0 ): int|WP_Error {
+		if ( $id <= 0 && self::left_empty( $input['per_customer'] ?? null ) ) {
+			$input['per_customer'] = static::default_per_customer( (string) ( $input['trigger'] ?? '' ) );
+		}
+
+		return parent::save( $input, $id );
+	}
+
+	/**
+	 * How many times one customer can have a rule's rewards when the shop
+	 * leaves it empty: every time for an event that repeats (a renewal),
+	 * once for a one-off one (an order, a review).
+	 *
+	 * @param string $trigger The rule's trigger.
+	 *
+	 * @return int 0 for no limit.
+	 * @since 1.0.0
+	 */
+	public static function default_per_customer( string $trigger ): int {
+		$found = static::triggers()[ $trigger ] ?? null;
+
+		return null !== $found && $found->repeats ? 0 : 1;
+	}
+
+	/**
+	 * Whether a field was left empty: not given, or cleared.
+	 *
+	 * @param mixed $value What was given.
+	 *
+	 * @return bool
+	 * @since 1.0.0
+	 */
+	private static function left_empty( mixed $value ): bool {
+		return null === $value || '' === $value;
+	}
+
+	/**
 	 * A whole number of 0 or more, up to a most.
 	 *
 	 * @param mixed $value What was given.
@@ -357,7 +404,7 @@ abstract class RewardRuleset extends Ruleset {
 			'trigger_required'     => __( 'Choose when the rule gives.', 'sugarcommerce' ),
 			'rewards_required'     => __( 'Choose at least one reward to give.', 'sugarcommerce' ),
 			'delay_invalid'        => __( 'The wait is a whole number, up to a year.', 'sugarcommerce' ),
-			'per_customer_invalid' => __( 'How often one customer can have it is a whole number; 0 or empty for no limit.', 'sugarcommerce' ),
+			'per_customer_invalid' => __( 'How often one customer can have it is a whole number: 0 for no limit, or empty for the usual (once, or every time for an event that repeats).', 'sugarcommerce' ),
 			'cap_invalid'          => __( 'How many can be given in all is a whole number; 0 or empty for no limit.', 'sugarcommerce' ),
 			'reason_applied'       => __( 'Gives: its conditions match.', 'sugarcommerce' ),
 			'reason_always'        => __( 'Gives: it has no conditions, so it gives every time.', 'sugarcommerce' ),

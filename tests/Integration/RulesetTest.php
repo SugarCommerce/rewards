@@ -89,6 +89,19 @@ final class RulesetTest extends WP_UnitTestCase {
 		$this->assertSame( 'cap', $this->refusal( [ 'cap' => 'lots' ] )->get_error_data()['field'] );
 	}
 
+	public function test_how_often_one_customer_can_have_it_follows_the_trigger_when_left_empty(): void {
+		$rule = static fn( array $fields ): ?int => Treats::get( (int) Treats::save( $fields + [ 'name' => 'Thanks', 'rewards' => [ 'stamp' => [ 'size' => 2 ] ] ] ) )?->get_per_customer();
+
+		$this->assertSame( 1, $rule( [ 'trigger' => 'paid' ] ), 'A one-off event: once a customer.' );
+		$this->assertSame( 1, $rule( [ 'trigger' => 'paid', 'per_customer' => '' ] ), 'Left empty in the editor, the same.' );
+		$this->assertSame( 0, $rule( [ 'trigger' => 'renewed' ] ), 'An event that repeats: every time.' );
+		$this->assertSame( 0, $rule( [ 'trigger' => 'paid', 'per_customer' => '0' ] ), 'A 0 typed in is no limit, whatever the trigger.' );
+		$this->assertSame( 3, $rule( [ 'trigger' => 'renewed', 'per_customer' => 3 ] ) );
+		$this->assertSame( 1, Treats::default_per_customer( 'paid' ) );
+		$this->assertSame( 0, Treats::default_per_customer( 'renewed' ) );
+		$this->assertSame( 1, Treats::default_per_customer( 'gone' ), 'An unknown trigger is treated as one-off.' );
+	}
+
 	public function test_a_reward_no_longer_offered_keeps_its_settings(): void {
 		$id = Treats::save(
 			[

@@ -124,6 +124,7 @@ final class Treats extends RewardRuleset {
 			'paid'   => new Trigger( 'paid', 'An Order Is Paid', '', [ 'order_number' => 'The order' ], true ),
 			'review' => new Trigger( 'review', 'A Review Is Approved' ),
 			'joined' => new Trigger( 'joined', 'An Account Is Made', '', [], false, self::joined( ... ) ),
+			'renewed' => new Trigger( 'renewed', 'A Renewal Is Paid', '', [], true, null, true ),
 		];
 	}
 

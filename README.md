@@ -23,7 +23,7 @@ alone and comes with it.
 
 * Judge an event against every rule for its trigger, in list order: conditions, dates, switched off
 * Give once an event per rule, however often the shop says it happened -- two requests at once included
-* Limit a rule to once a customer (by email or account), a number of times, or a number in all
+* Limit a rule to once a customer (by email or account), a number of times, or a number in all; left empty, a one-off event gives once a customer and one that repeats (`new Trigger( ..., repeats: true )`, a renewal) every time
 * Stop the rules below one that gives: tiers, the biggest reward first
 * Wait minutes, hours, days or weeks before giving; a rule switched off in between gives nothing
 * Give a rule's rewards in order, each one's words (`{coupon_code}`) passed to the next, so an email last can name them
